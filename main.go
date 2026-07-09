@@ -1,94 +1,90 @@
 package main
 
 import (
-	"bufio"
 	"encoding/json"
-	"errors"
-	"fmt"
-	"io/fs"
-	"os"
+	"net/http"
 	"strconv"
 	"strings"
 	"taskmanager/task"
 )
 
+type Server struct{
+	tasks task.TaskList
+}
+
+func (s *Server) listTaskHandler(w http.ResponseWriter, r *http.Request){
+	allTasks:=s.tasks.Tasks()
+	data,err:=json.MarshalIndent(allTasks,"","  ")
+	if err!=nil{
+		http.Error(w, "failed to encode tasks", http.StatusInternalServerError)
+		return
+	}
+	w.Write(data)
+}
+
+type CreateTaskRequest struct{
+	Title string `json:"title"`
+}
+
+func (s *Server) createTaskHandler(w http.ResponseWriter, r  *http.Request){
+	if r.Method!=http.MethodPost{
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req CreateTaskRequest
+	err:=json.NewDecoder(r.Body).Decode(&req)
+	if err!=nil{
+		http.Error(w,"invalid json", http.StatusBadRequest)
+		return
+	}
+	if len(strings.TrimSpace(req.Title))==0{
+		http.Error(w,"title cannot be empty",http.StatusBadRequest)
+		return
+	}
+	res:=s.tasks.Add(req.Title)
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(res)
+}
+
+func (s *Server) completeTaskHandler(w http.ResponseWriter, r *http.Request){
+	idStr:=r.PathValue("id")
+	id,err:=strconv.Atoi(idStr)
+	if err!=nil{
+		http.Error(w,"not a valid number",http.StatusBadRequest)
+		return
+	}
+	err=s.tasks.Complete(id)
+	if err!=nil{
+		http.Error(w,err.Error(),http.StatusNotFound)
+		return
+	}
+	json.NewEncoder(w).Encode("updated successfully")
+}
+
+func (s *Server) deleteTaskHandler(w http.ResponseWriter, r *http.Request){
+	idStr:=r.PathValue("id")
+	id,err:=strconv.Atoi(idStr)
+	if err!=nil{
+		http.Error(w,"not a valid number", http.StatusBadRequest)
+		return
+	}
+	err=s.tasks.Delete(id)
+	if err!=nil{
+		http.Error(w,err.Error(),http.StatusNotFound)
+		return
+	}
+	json.NewEncoder(w).Encode("deleted successfully")
+}
 
 func main(){
-	scanner:=bufio.NewReader(os.Stdin)
-	tasks:=task.TaskList{}
-	var location task.Storage=task.NewFile("tasks.json")
-	toLoad,err:=location.Load()
-	if err!=nil{
-		if errors.Is(err,fs.ErrNotExist){
-			fmt.Println("File doesn't  exists, creating new file")
-		}else{
-			fmt.Println(err)
-		}
-	}
-	tasks.Load(toLoad)
-
-	fmt.Println("Welcome to Task Manager.")
-	for {
-		fmt.Println("Please Choose:\n1. Add task\n2. List tasks\n3. Complete Task\n4. Delete Task \n5. Quit ")
-		inputStr,_:=scanner.ReadString('\n');
-		num,err:=strconv.Atoi(strings.TrimSpace(inputStr))
-		if err!=nil{
-			fmt.Println("Error: That was not a valid number!")
-			continue
-		}
-		switch num{
-		case 1:
-			fmt.Println("Enter the title of the task.")
-			title,_:=scanner.ReadString('\n');
-			res:=tasks.Add(strings.TrimSpace(title))
-			ans,err:=json.MarshalIndent(res,"","  ")
-			if err!=nil{
-				fmt.Printf("Error occurred, %s",err)
-				continue
-			}
-			fmt.Println(string(ans))
-		case 2:
-			fmt.Println("Here is every task in the list")
-			allTasks:=tasks.Tasks()
-			t,_:=json.MarshalIndent(allTasks,"","  ")
-			fmt.Println(string(t))
-		case 3:
-			fmt.Println("Enter the id you want to toggle Complete")
-			inputStr,_:=scanner.ReadString('\n')
-			id,err:=strconv.Atoi(strings.TrimSpace(inputStr))
-			if err!=nil{
-				fmt.Println(err)
-				continue
-			}
-			err=tasks.Complete(id);
-			if err!=nil{
-				fmt.Println(err)
-				continue	
-			}
-			fmt.Printf("Task %d updated Done to True\n",id)
-
-		case 4:
-			fmt.Println("Enter the task id you want to delete")
-			inputStr,_:=scanner.ReadString('\n')
-			id,err:=strconv.Atoi(strings.TrimSpace(inputStr))
-			if err!=nil{
-				fmt.Println(err)
-				continue
-			}
-			err=tasks.Delete(id);
-			if err!=nil{
-				fmt.Println(err);
-				continue
-			}
-			fmt.Printf("Task %d deleted successfully\n",id)
-		case 5:
-			err:=location.Save(tasks.Tasks())
-			if err!=nil{
-				fmt.Println(err)
-				return
-			}
-			fmt.Printf("saved to file",)
-			return
-		}
-	}
+	server:=&Server{tasks:task.TaskList{}}
+	server.tasks.Add("i")
+	server.tasks.Add("am")
+	server.tasks.Add("sad")
+	mux:=http.NewServeMux()
+	mux.HandleFunc("GET /tasks",server.listTaskHandler)
+	mux.HandleFunc("POST /tasks/create",server.createTaskHandler)
+	mux.HandleFunc("POST /tasks/{id}/complete",server.completeTaskHandler)
+	mux.HandleFunc("DELETE /tasks/{id}",server.deleteTaskHandler)
+	http.ListenAndServe(":8080",mux)
 }
