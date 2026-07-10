@@ -9,6 +9,7 @@ import (
 type Storage interface{
 	Save(tasks []Task) error
 	Load()([]Task,error)
+	
 }
 
 type FileStorage struct{

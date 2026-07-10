@@ -2,6 +2,7 @@ package task
 
 import (
 	"fmt"
+	"sync"
 	"time"
 )
 
@@ -15,13 +16,25 @@ type Task struct{
 type TaskList struct{
 	tasks []Task 
 	nextID int
+	mu sync.Mutex
 }
 
 func (t *TaskList) Load(task []Task){
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	t.tasks = task;
+	id:=0
+	for _,t :=range task{
+		if t.ID>id{
+			id=t.ID
+		}
+	}
+	t.nextID=id
 }
 
 func (t *TaskList) Add(title string) Task{
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	t.nextID+=1;
 	task_to_add:=Task{ID: t.nextID, Title: title, Done: false,CreatedAt: time.Now()}
 	t.tasks = append(t.tasks, task_to_add)
@@ -29,10 +42,14 @@ func (t *TaskList) Add(title string) Task{
 }
 
 func(t *TaskList) Tasks() []Task{
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	return t.tasks;
 }
 
 func(t *TaskList) Complete(id int)error{
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	for i:=range t.tasks{
 		if t.tasks[i].ID==id{
 			t.tasks[i].Done=true
@@ -43,6 +60,8 @@ func(t *TaskList) Complete(id int)error{
 }
 
 func (t *TaskList) Delete(id int) error{
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	for i,task:=range t.tasks{
 			if task.ID==id{
 			t.tasks=append(t.tasks[:i],t.tasks[i+1:]...)

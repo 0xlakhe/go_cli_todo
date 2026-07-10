@@ -2,6 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
 	"net/http"
 	"strconv"
 	"strings"
@@ -9,11 +12,12 @@ import (
 )
 
 type Server struct{
-	tasks task.TaskList
+	tasks *task.TaskList
+	storage task.Storage
 }
 
 func (s *Server) listTaskHandler(w http.ResponseWriter, r *http.Request){
-	allTasks:=s.tasks.Tasks()
+	allTasks:= s.tasks.Tasks()
 	data,err:=json.MarshalIndent(allTasks,"","  ")
 	if err!=nil{
 		http.Error(w, "failed to encode tasks", http.StatusInternalServerError)
@@ -42,6 +46,11 @@ func (s *Server) createTaskHandler(w http.ResponseWriter, r  *http.Request){
 		return
 	}
 	res:=s.tasks.Add(req.Title)
+	err=s.storage.Save(s.tasks.Tasks())
+	if err!=nil{
+		http.Error(w,"error saving data", http.StatusInternalServerError)
+		return
+	}
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(res)
 }
@@ -56,6 +65,11 @@ func (s *Server) completeTaskHandler(w http.ResponseWriter, r *http.Request){
 	err=s.tasks.Complete(id)
 	if err!=nil{
 		http.Error(w,err.Error(),http.StatusNotFound)
+		return
+	}
+	err=s.storage.Save(s.tasks.Tasks())
+	if err!=nil{
+		http.Error(w,"error saving data", http.StatusInternalServerError)
 		return
 	}
 	json.NewEncoder(w).Encode("updated successfully")
@@ -73,14 +87,26 @@ func (s *Server) deleteTaskHandler(w http.ResponseWriter, r *http.Request){
 		http.Error(w,err.Error(),http.StatusNotFound)
 		return
 	}
+	err=s.storage.Save(s.tasks.Tasks())
+	if err!=nil{
+		http.Error(w,"error saving data", http.StatusInternalServerError)
+		return
+	}
 	json.NewEncoder(w).Encode("deleted successfully")
 }
 
 func main(){
-	server:=&Server{tasks:task.TaskList{}}
-	server.tasks.Add("i")
-	server.tasks.Add("am")
-	server.tasks.Add("sad")
+	storage:=task.NewFile("tasks.json")
+	tasks:= &task.TaskList{}
+	loaded,err:=storage.Load()
+	if err!=nil{
+		if !errors.Is(err,fs.ErrNotExist){
+			fmt.Println("warning: could not load tasks:",err)
+		}
+	}else{
+		tasks.Load(loaded)
+	}
+	server:=Server{tasks: tasks,storage: storage}
 	mux:=http.NewServeMux()
 	mux.HandleFunc("GET /tasks",server.listTaskHandler)
 	mux.HandleFunc("POST /tasks/create",server.createTaskHandler)
