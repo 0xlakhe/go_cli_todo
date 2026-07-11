@@ -29,6 +29,7 @@ func (t *TaskList) Load(task []Task){
 		}
 	}
 	t.nextID=id
+	t.tasks=task
 }
 
 func (t *TaskList) Add(title string) Task{
