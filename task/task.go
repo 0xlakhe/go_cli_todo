@@ -22,7 +22,6 @@ type TaskList struct{
 func (t *TaskList) Load(task []Task){
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.tasks = task;
 	id:=0
 	for _,t :=range task{
 		if t.ID>id{
@@ -44,7 +43,11 @@ func (t *TaskList) Add(title string) Task{
 func(t *TaskList) Tasks() []Task{
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.tasks;
+	if t.tasks==nil{
+		return make([]Task, 0)
+	}else{
+		return t.tasks
+	}
 }
 
 func(t *TaskList) Complete(id int)error{
